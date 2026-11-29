@@ -1,0 +1,115 @@
+# Dự báo nhu cầu vật tư ngành nội thất
+
+PySpark và Spark SQL xử lý dữ liệu. Random Forest, XGBoost và đường cơ sở trung bình 4 tuần dự báo lượng theo từng mã vật tư và đơn vị. Streamlit trình bày lịch sử, dự báo, chất lượng dữ liệu và kết quả thực nghiệm.
+
+## Chạy trên Windows
+
+Từ thư mục `Furniture_BigData`, dùng Python 3.12 và JDK 17 trở lên. Nếu `python` trỏ vào Microsoft Store, dùng đường dẫn tới Python đã cài để tạo môi trường.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+## Chạy trên Linux
+
+Từ thư mục repo, với Python 3.12 và JDK 17 trở lên:
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python run.py --issues ../dulieu/Lich_Su_Xuat_Kho_Mo_Phong_800.csv
+python -m streamlit run app.py
+```
+
+Dashboard mở tại `http://localhost:8501` theo cấu hình mặc định. Script dùng `JAVA_HOME` khi có JDK hợp lệ và tìm Java trên PATH trong trường hợp còn lại. PySpark cần kết nối TCP nội bộ giữa tiến trình Python và Java.
+
+### Chạy bộ demo chính
+
+Từ thư mục repo, chạy:
+
+```powershell
+.\.venv\Scripts\python.exe run.py --issues ..\dulieu\Lich_Su_Xuat_Kho_Mo_Phong_800.csv
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Để tạo lại lịch sử mô phỏng 800 mã, chạy `.\.venv\Scripts\python.exe generate_demo_issues.py`. Script dùng biến động tuần của lịch sử mô phỏng BOM và giả định lượng theo đơn vị, rồi ghi tệp riêng với nhãn `synthetic_catalog` cho giao dịch bổ sung. Sai số trên lượng xuất mô phỏng chỉ mô tả kết quả chạy demo. Dữ liệu gốc và đầu ra cần được chuyển kèm repo khi bàn giao nếu bên nhận cần chạy lại trên cùng bộ dữ liệu.
+
+Tab **Kế hoạch sản xuất** dùng danh mục hạng mục PSX nguồn và hiển thị kết quả đối chiếu với BOM. Muốn tính nhu cầu theo tuần từ dữ liệu PSX, cần xác nhận khóa ghép đến cấp hạng mục và có ngày sản xuất dự kiến cùng trạng thái. Tệp đơn hàng mô phỏng chỉ dùng khi chạy kịch bản riêng với `--orders`.
+
+Pipeline ưu tiên `Danh_Muc_Vat_Tu_Chuan_800.csv` nếu có, sau đó dùng `Danh_Muc_Vat_Tu.csv`. Dùng `--catalog` để chỉ định tên hoặc đường dẫn khác. Tab **Danh mục vật tư** hiển thị cả các mã chưa có lịch sử và cho biết trạng thái BOM, lịch sử và dự báo.
+
+Trong tab **Lịch sử và dự báo**, chọn **Tự động**, **Random Forest**, **XGBoost** hoặc **Trung bình 4 tuần**. Chế độ tự động chọn theo MAE trên giai đoạn chọn mô hình của từng đơn vị đo. Khi chọn thủ công, biểu đồ, bảng và CSV tải về dùng cùng phương pháp.
+
+Giữ `dulieu` cạnh thư mục repo như workspace này, đặt trong repo, hoặc chạy với `--data-dir E:\duong-dan\dulieu`. Nguồn mặc định gồm ba CSV gốc. Có thể đổi số tuần dự báo với `--horizon` và cấu hình phép đo với `--sizes 1200 120000 1200000 --repeats 3`. Dùng `--skip-benchmark` khi chỉ cần cập nhật dự báo. Nếu dùng `--output`, truyền cùng thư mục cho dashboard qua `streamlit run app.py -- duong-dan-ket-qua`.
+
+## Dữ liệu và phương pháp
+
+- BOM hiện cung cấp lượng kế hoạch bằng cột `Tổng định mức` theo `Ngày đưa dữ liệu vào`. Các trường nhận hàng mô tả trạng thái vật tư vào kho. Dự báo lượng xuất kho dùng nguồn riêng qua `--issues`.
+- Đối chiếu danh mục theo mã vật tư và đơn vị sau chuẩn hóa chữ hoa và khoảng trắng. Các chênh lệch được giữ lại theo mã và đơn vị nguồn. Tách riêng những đơn vị đo khác nhau. Mã PSX được kiểm tra để phát hiện liên kết thiếu hoặc mơ hồ. Lượng BOM đã là tổng định mức nên giữ nguyên lượng đó khi gom nhóm.
+- Lịch tuần bắt đầu thứ Hai. Tuần đầu hoặc cuối quan sát chưa đầy đủ được loại khỏi lịch sử huấn luyện. Tuần cuối dở dang có ước tính riêng trước ba tuần tương lai mặc định. Tuần trống sau khi vật tư xuất hiện được điền 0. Giả định này yêu cầu nguồn bao phủ đầy đủ các giao dịch trong khoảng quan sát.
+- Trung bình 4 tuần dùng bốn tuần gần nhất. Random Forest và XGBoost dùng cùng bộ đặc trưng gồm tối đa tám độ trễ, thống kê trượt, nhóm vật tư, tháng, tuần chu kỳ và tỷ lệ tuần phát sinh. Tỷ lệ xuất tính đến mốc dự báo, giữ nguyên qua các bước dự báo đệ quy. Chọn theo MAE cho từng đơn vị trên giai đoạn chọn phương pháp, rồi đánh giá MAE, RMSE và MAPE trên giai đoạn giữ lại theo thứ tự thời gian. MAPE dùng các kỳ có lượng thực dương và xuất số kỳ tính được. Tập kiểm tra đo ba kỳ sau cùng một khoảng chờ như dự báo tương lai.
+- Đánh giá theo tần suất ghi chuỗi có tỷ lệ xuất từ 75% là xuất đều và dưới 75% là ngắt quãng. Tỷ lệ phân nhóm chỉ dùng dữ liệu trước kỳ kiểm tra. Tab đánh giá có đồ thị lượng thực và dự báo, cùng CSV các mã mà hai mô hình cây có MAE cao hơn đường cơ sở.
+- Spark xử lý và tổng hợp dữ liệu. Pipeline xuất các bảng demo thành Parquet Snappy bằng PyArrow từ kết quả thu ở driver. Cách xuất này dùng chung trên Windows và Linux, kể cả Windows thiếu thư viện ghi tệp Hadoop. Khâu huấn luyện đọc Parquet tuần, dashboard ưu tiên Parquet và vẫn có CSV để tải. Việc huấn luyện và phục vụ demo dùng bảng tổng hợp vừa bộ nhớ.
+- Dữ liệu có dưới 13 tuần đầy đủ, hoặc dưới 15 tuần đầy đủ nếu ngày cuối rơi giữa tuần, chưa đủ cho thiết kế tách thời gian này.
+
+### Dùng lịch sử xuất kho
+
+Điền `issue_template.csv` bằng dữ liệu thật với `issue_id` duy nhất, `issue_date` theo YYYY-MM-DD, mã, đơn vị và lượng xuất dương theo cùng một đơn vị chuẩn cho mỗi chuỗi. Tệp dùng UTF-8 và dấu phẩy phân cách. Lượng dùng dấu chấm thập phân. Nếu có biên quan sát được xác nhận, truyền ngày bắt đầu và kết thúc để nhận diện các ngày có đủ dữ liệu nhưng không phát sinh giao dịch.
+
+```powershell
+.\.venv\Scripts\python.exe run.py --issues path\issues.csv --observed-from 2026-08-03 --observed-through 2026-11-29
+```
+
+### Chạy kịch bản đơn hàng riêng
+
+Truyền `--orders path\orders.csv`. Các cột gồm `order_line_id,order_id,psx_id,item_id,product_name,order_date,planned_production_date,ordered_quantity,status`. Hai ngày dùng YYYY-MM-DD. Dùng một dòng cho mỗi hạng mục trong đơn và tên sản phẩm trùng với BOM. Khóa ghép gồm `order_id`, `psx_id`, `product_name`. Mỗi khóa cần xác định duy nhất một dòng đơn khi có BOM. Các dòng chưa khớp hoặc có khóa mơ hồ hiện trong bảng đối chiếu.
+
+Với trạng thái `confirmed`, `waiting_material` và `in_production`, hệ thống nhân số lượng đặt với định mức một sản phẩm và gom theo tuần sản xuất, mã vật tư, đơn vị và loại cung ứng. Lượng này còn bao gồm phần đã xuất nếu đơn vẫn mở. Không cộng trực tiếp với dự báo chuỗi thời gian vì hai nguồn có thể phản ánh cùng nhu cầu.
+
+### Dùng lịch PSX và liên kết đã xác nhận
+
+Truyền `--psx-schedule path/psx_schedule.csv` với các cột:
+
+```text
+psx_id,item_id,bom_order_id,bom_psx_id,bom_product_name,planned_production_date,status
+```
+
+Hai cột đầu xác định hạng mục ở danh mục PSX. Bộ ba cột `bom_*` xác định sản phẩm trong BOM theo số đơn, mã PSX và tên sản phẩm. Ngày dùng YYYY-MM-DD. Trạng thái hợp lệ gồm `confirmed`, `waiting_material`, `in_production`, `completed` và `cancelled`. Mỗi liên kết hợp lệ cần là một–một ở cấp hạng mục và sản phẩm BOM. Pipeline lấy số lượng đặt từ PSX, loại khỏi tính toán liên kết mơ hồ và sản phẩm có nhiều phiên bản BOM, rồi tổng hợp dòng đang mở. Lịch và kết quả đối chiếu được xuất riêng. Bản demo hiện tại chưa có lịch và bảng liên kết đã xác nhận.
+
+Tab kế hoạch có kịch bản tham khảo dùng tồn khả dụng, hàng về trong kỳ và thời gian giao hàng do người dùng nhập. Hệ thống chia đều dự báo tuần theo ngày, sau đó ước lượng phần thiếu. Nếu dữ liệu dự báo chưa bao phủ hết thời gian giao hàng, hệ thống báo thiếu độ phủ.
+
+## Benchmark ETL
+
+```powershell
+.\.venv\Scripts\python.exe benchmark_etl.py --sizes 1000000 5000000 --files 20 --repeats 2
+```
+
+Trên Linux dùng `python benchmark_etl.py` sau khi kích hoạt môi trường. Dùng `--masters 'local[2]' 'local[*]'` để chỉ định số luồng và đặt dấu nháy quanh đối số chứa dấu sao. Phép đo đọc nhiều tệp, làm sạch, nối ba bảng và gom nhóm theo tuần trên cả CSV lẫn Parquet. Kết quả của các cấu hình phải khớp từng nhóm mới được xuất. Dữ liệu phát sinh nằm trong thư mục tạm và được dọn sau khi đo. Chạy phép đo khi máy ít tải.
+
+## Kiểm thử
+
+Từ thư mục repo, sau khi kích hoạt môi trường, chạy `python -m unittest test_project` để kiểm tra đặc trưng, nhóm tần suất và nhu cầu trong thời gian giao hàng. Dùng thêm `python test_spark.py` để kiểm tra môi trường Spark và liên kết lịch PSX trên dữ liệu kiểm thử.
+
+## Kết quả
+
+| Tệp trong `outputs/` | Nội dung |
+| --- | --- |
+| `materials.csv`, `work_items.csv` | Danh mục đã chuẩn hóa |
+| `psx_links.csv` | Đối chiếu cặp đơn hàng–PSX với hạng mục |
+| `orders.csv`, `order_material_plan.csv` | Dòng đơn sau đối chiếu BOM và nhu cầu định mức theo tuần, khi truyền `--orders` |
+| `demand_events.csv`, `weekly_demand.csv` | Lượng sự kiện hợp lệ và dữ liệu tuần |
+| `rejected_events.csv` | Dòng bị loại nếu có |
+| `forecast.csv`, `forecast_model.joblib` | Dự báo theo vật tư và mô hình đã huấn luyện |
+| `forecast_by_method.csv` | Dự báo riêng của Random Forest, XGBoost và trung bình 4 tuần |
+| `validation_metrics.csv` | Kết quả chọn phương pháp |
+| `holdout_metrics.csv`, `series_metrics.csv`, `holdout_predictions.csv` | Sai số theo đơn vị, mã vật tư và dự báo kiểm tra |
+| `frequency_metrics.csv` | Sai số theo đơn vị và tần suất phát sinh |
+| `weekly_demand.parquet`, `demand_events.parquet` | Bảng trung gian Parquet nén Snappy |
+| `psx_schedule_audit.csv` | Kết quả kiểm tra liên kết lịch PSX được cung cấp |
+| `benchmark.csv`, `benchmark.png` | Thời gian gom nhóm trên dữ liệu phát sinh xác định |
+| `benchmark_etl.csv` | Thời gian ETL theo quy mô, định dạng và cấu hình Spark/Pandas |
+| `metadata.json`, `report.md` | Thông tin lần chạy và báo cáo thực nghiệm |
+
+Benchmark gom nhóm trong bộ nhớ và benchmark ETL nhiều tệp là hai phép đo riêng. Báo cáo ghi cấu hình Spark, số lần lặp, đối chiếu kết quả và trung vị. Dữ liệu nguồn và tệp kết quả nằm ngoài lịch sử Git mặc định.

@@ -10,6 +10,7 @@ __pycache__/
 *.pyd
 
 # Dữ liệu dự án (Tránh push dữ liệu quá nặng lên GitHub)
+dulieu/
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
@@ -26,3 +27,5 @@ Thumbs.db
 *.log
 spark-warehouse/
 metastore_db/
+.spark-tmp/
+outputs/
