@@ -83,7 +83,8 @@ def generate(catalog, reference):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=ROOT.parent / "dulieu")
+    bundled_data = ROOT / "dulieu"
+    parser.add_argument("--data-dir", type=Path, default=bundled_data if bundled_data.is_dir() else ROOT.parent / "dulieu")
     args = parser.parse_args()
     folder = args.data_dir
     catalog = read(folder / "Danh_Muc_Vat_Tu_Chuan_800.csv")

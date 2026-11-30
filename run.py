@@ -122,8 +122,8 @@ def run(args, spark, output):
 
 def main():
     parser = argparse.ArgumentParser(description="Xử lý Spark, dự báo vật tư và thực nghiệm hiệu năng.")
-    external_data = ROOT.parent / "dulieu"
-    parser.add_argument("--data-dir", type=Path, default=external_data if external_data.is_dir() else ROOT / "dulieu")
+    bundled_data = ROOT / "dulieu"
+    parser.add_argument("--data-dir", type=Path, default=bundled_data if bundled_data.is_dir() else ROOT.parent / "dulieu")
     parser.add_argument("--output", type=Path, default=ROOT / "outputs")
     parser.add_argument("--catalog", type=Path, help="Chỉ định CSV danh mục vật tư")
     parser.add_argument("--issues", type=Path, help="CSV lịch sử xuất kho")

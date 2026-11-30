@@ -9,8 +9,14 @@ __pycache__/
 *.pyo
 *.pyd
 
-# Dữ liệu dự án (Tránh push dữ liệu quá nặng lên GitHub)
-dulieu/
+# Bộ CSV chạy demo. Các tệp dữ liệu bổ sung cần được chọn riêng.
+/dulieu/*
+!/dulieu/Danh_Muc_Hang_Muc_PSX_500_Dong.csv
+!/dulieu/Danh_Muc_Vat_Tu_Chuan_800.csv
+!/dulieu/Don_Hang_Mo_Phong.csv
+!/dulieu/du_lieu_bom_1200_dong.csv
+!/dulieu/Lich_Su_Xuat_Kho_Mo_Phong.csv
+!/dulieu/Lich_Su_Xuat_Kho_Mo_Phong_800.csv
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*

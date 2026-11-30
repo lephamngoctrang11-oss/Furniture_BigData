@@ -19,7 +19,7 @@ Từ thư mục repo, với Python 3.12 và JDK 17 trở lên:
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python run.py --issues ../dulieu/Lich_Su_Xuat_Kho_Mo_Phong_800.csv
+python run.py --issues dulieu/Lich_Su_Xuat_Kho_Mo_Phong_800.csv
 python -m streamlit run app.py
 ```
 
@@ -30,11 +30,11 @@ Dashboard mở tại `http://localhost:8501` theo cấu hình mặc định. Scr
 Từ thư mục repo, chạy:
 
 ```powershell
-.\.venv\Scripts\python.exe run.py --issues ..\dulieu\Lich_Su_Xuat_Kho_Mo_Phong_800.csv
+.\.venv\Scripts\python.exe run.py --issues .\dulieu\Lich_Su_Xuat_Kho_Mo_Phong_800.csv
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Để tạo lại lịch sử mô phỏng 800 mã, chạy `.\.venv\Scripts\python.exe generate_demo_issues.py`. Script dùng biến động tuần của lịch sử mô phỏng BOM và giả định lượng theo đơn vị, rồi ghi tệp riêng với nhãn `synthetic_catalog` cho giao dịch bổ sung. Sai số trên lượng xuất mô phỏng chỉ mô tả kết quả chạy demo. Dữ liệu gốc và đầu ra cần được chuyển kèm repo khi bàn giao nếu bên nhận cần chạy lại trên cùng bộ dữ liệu.
+Để tạo lại lịch sử mô phỏng 800 mã, chạy `.\.venv\Scripts\python.exe generate_demo_issues.py`. Script dùng biến động tuần của lịch sử mô phỏng BOM và giả định lượng theo đơn vị, rồi ghi tệp riêng với nhãn `synthetic_catalog` cho giao dịch bổ sung. Sai số trên lượng xuất mô phỏng chỉ mô tả kết quả chạy demo.
 
 Tab **Kế hoạch sản xuất** dùng danh mục hạng mục PSX nguồn và hiển thị kết quả đối chiếu với BOM. Muốn tính nhu cầu theo tuần từ dữ liệu PSX, cần xác nhận khóa ghép đến cấp hạng mục và có ngày sản xuất dự kiến cùng trạng thái. Tệp đơn hàng mô phỏng chỉ dùng khi chạy kịch bản riêng với `--orders`.
 
@@ -42,9 +42,11 @@ Pipeline ưu tiên `Danh_Muc_Vat_Tu_Chuan_800.csv` nếu có, sau đó dùng `Da
 
 Trong tab **Lịch sử và dự báo**, chọn **Tự động**, **Random Forest**, **XGBoost** hoặc **Trung bình 4 tuần**. Chế độ tự động chọn theo MAE trên giai đoạn chọn mô hình của từng đơn vị đo. Khi chọn thủ công, biểu đồ, bảng và CSV tải về dùng cùng phương pháp.
 
-Giữ `dulieu` cạnh thư mục repo như workspace này, đặt trong repo, hoặc chạy với `--data-dir E:\duong-dan\dulieu`. Nguồn mặc định gồm ba CSV gốc. Có thể đổi số tuần dự báo với `--horizon` và cấu hình phép đo với `--sizes 1200 120000 1200000 --repeats 3`. Dùng `--skip-benchmark` khi chỉ cần cập nhật dự báo. Nếu dùng `--output`, truyền cùng thư mục cho dashboard qua `streamlit run app.py -- duong-dan-ket-qua`.
+Pipeline ưu tiên thư mục `dulieu/` trong repo và tìm thư mục cùng tên ở cấp cha khi repo chưa có dữ liệu. Dùng `--data-dir E:\duong-dan\dulieu` để chỉ định bộ dữ liệu khác. Khi chạy với `--issues`, truyền đường dẫn tương ứng tới lịch sử xuất kho. Dùng `--horizon` để đổi số tuần dự báo và `--skip-benchmark` để chỉ cập nhật kết quả pipeline. Nếu dùng `--output`, truyền cùng thư mục cho dashboard qua `streamlit run app.py -- duong-dan-ket-qua`.
 
 ## Dữ liệu và phương pháp
+
+Thư mục `dulieu/` trong repo chứa danh mục vật tư, danh mục hạng mục PSX, dữ liệu BOM và ba bảng mô phỏng. Bản BOM đi kèm chỉ giữ các trường pipeline đọc, gồm mã, tên sản phẩm, vật tư, định mức, số lượng, ngày và phiên bản. Hai lịch sử xuất kho và bảng đơn hàng mô phỏng có cột `data_source` để truy vết nguồn.
 
 - BOM hiện cung cấp lượng kế hoạch bằng cột `Tổng định mức` theo `Ngày đưa dữ liệu vào`. Các trường nhận hàng mô tả trạng thái vật tư vào kho. Dự báo lượng xuất kho dùng nguồn riêng qua `--issues`.
 - Đối chiếu danh mục theo mã vật tư và đơn vị sau chuẩn hóa chữ hoa và khoảng trắng. Các chênh lệch được giữ lại theo mã và đơn vị nguồn. Tách riêng những đơn vị đo khác nhau. Mã PSX được kiểm tra để phát hiện liên kết thiếu hoặc mơ hồ. Lượng BOM đã là tổng định mức nên giữ nguyên lượng đó khi gom nhóm.
@@ -112,4 +114,4 @@ Từ thư mục repo, sau khi kích hoạt môi trường, chạy `python -m uni
 | `benchmark_etl.csv` | Thời gian ETL theo quy mô, định dạng và cấu hình Spark/Pandas |
 | `metadata.json`, `report.md` | Thông tin lần chạy và báo cáo thực nghiệm |
 
-Benchmark gom nhóm trong bộ nhớ và benchmark ETL nhiều tệp là hai phép đo riêng. Báo cáo ghi cấu hình Spark, số lần lặp, đối chiếu kết quả và trung vị. Dữ liệu nguồn và tệp kết quả nằm ngoài lịch sử Git mặc định.
+Benchmark gom nhóm trong bộ nhớ và benchmark ETL nhiều tệp là hai phép đo riêng. Báo cáo ghi cấu hình Spark, số lần lặp, đối chiếu kết quả và trung vị. Pipeline tạo lại các tệp kết quả trong `outputs/` sau khi clone.
