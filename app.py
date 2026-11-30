@@ -50,6 +50,15 @@ def for_material(frame, key):
     return frame.loc[frame["material_id"].eq(key[0]) & frame["unit"].eq(key[1])]
 
 
+def clear_catalog_query():
+    st.session_state["catalog_query"] = None
+
+
+def clear_catalog_filters():
+    clear_catalog_query()
+    st.session_state["catalog_column"] = "all"
+
+
 st.title("Dự báo nhu cầu vật tư nội thất")
 try:
     meta = json.loads((OUTPUT / "metadata.json").read_text(encoding="utf-8"))
@@ -145,17 +154,52 @@ with catalog_tab:
     count = inventory.loc[inventory["has_forecast"], "material_id"].nunique()
     st.write(f"{count} mã trong danh mục hiện có dự báo.")
     st.caption("Trạng thái liên kết được kiểm tra theo mã vật tư. Dự báo vẫn tách riêng theo đơn vị đo.")
-    query = st.text_input("Tìm theo mã hoặc tên vật tư").strip()
-    if query:
-        inventory = inventory.loc[
-            inventory["material_id"].str.contains(query, case=False, regex=False, na=False)
-            | inventory["material_name"].str.contains(query, case=False, regex=False, na=False)
-        ]
-    st.dataframe(inventory, hide_index=True, column_config={
+    text_columns = {
         "material_id": "Mã vật tư", "material_name": "Tên vật tư", "unit": "Đơn vị",
         "material_group": "Nhóm", "specification": "Quy cách", "supplier": "Nhà cung cấp",
+    }
+    status_columns = {
         "has_bom": "Có trong BOM", "has_history": "Có lịch sử", "has_forecast": "Có dự báo",
-    })
+    }
+    column_labels = {**text_columns, **status_columns}
+    scope, search, reset = st.columns([2, 5, 2], vertical_alignment="bottom")
+    field = scope.selectbox(
+        "Lọc theo cột", ["all", *column_labels], key="catalog_column",
+        format_func=lambda value: column_labels.get(value, "Tất cả cột"),
+        on_change=clear_catalog_query,
+    )
+    material_suggestions = inventory["material_id"].fillna("") + " · " + inventory["material_name"].fillna("")
+    if field == "all":
+        options = sorted(material_suggestions.unique(), key=str.casefold)
+    elif field in status_columns:
+        options = ["Có", "Không"]
+    else:
+        options = sorted(inventory[field].dropna().astype(str).loc[lambda values: values.ne("")].unique(),
+                         key=str.casefold)
+    query = search.selectbox(
+        "Tìm vật tư" if field == "all" else "Giá trị cần lọc",
+        options, index=None, key="catalog_query",
+        placeholder="Gõ từ khóa hoặc chọn gợi ý" if field not in status_columns else "Chọn Có hoặc Không",
+        accept_new_options=field not in status_columns,
+    )
+    reset.button("Xóa bộ lọc", on_click=clear_catalog_filters)
+    if query and query.strip():
+        if field in status_columns:
+            inventory = inventory.loc[inventory[field].eq(query == "Có")]
+        elif field == "all" and query in options:
+            inventory = inventory.loc[material_suggestions.eq(query)]
+        elif field != "all" and query in options:
+            inventory = inventory.loc[inventory[field].eq(query)]
+        else:
+            columns = list(text_columns) if field == "all" else [field]
+            matches = inventory[columns].apply(
+                lambda values: values.str.contains(query.strip(), case=False, regex=False, na=False)
+            )
+            inventory = inventory.loc[matches.any(axis=1)]
+        st.caption(f"Tìm thấy {len(inventory):,} dòng.")
+        if inventory.empty:
+            st.info("Không tìm thấy vật tư phù hợp.")
+    st.dataframe(inventory, hide_index=True, column_config=column_labels)
 
 with quality:
     st.subheader("Kiểm tra trên các tuần giữ lại")
