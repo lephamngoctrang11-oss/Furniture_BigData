@@ -8,13 +8,18 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from drive_dashboard import render as render_drive_dashboard, render_overview
+from drive_dataset import MANIFEST as DRIVE_MANIFEST
 from planning import purchase_scenario
+from project_materials import FILES as PROJECT_FILES, STOCK_REVIEW_REASONS, project_materials, review_project_stock
 
 ROOT = Path(__file__).resolve().parent
-OUTPUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "outputs"
+APP_ARGS = [argument for argument in sys.argv[1:] if argument != "--demo"]
+OUTPUT = Path(APP_ARGS[0]).resolve() if APP_ARGS else ROOT / "outputs"
+PROJECT_DATA = Path(APP_ARGS[1]).resolve() if len(APP_ARGS) > 1 else ROOT.parent / "Du_lieu_sach"
 KEYS = ["material_id", "unit"]
 
-st.set_page_config(page_title="Dự báo vật tư nội thất", page_icon="📦", layout="wide")
+st.set_page_config(page_title="Quản lý vật tư nội thất", page_icon="📦", layout="wide")
 st.html("""
 <style>
     [data-testid="stTabs"] [role="tablist"] {
@@ -59,15 +64,99 @@ def clear_catalog_filters():
     st.session_state["catalog_column"] = "all"
 
 
+@st.cache_data(show_spinner=False)
+def read_project_materials(folder, parquet, input_versions):
+    return project_materials(folder, parquet=parquet)
+
+
+def render_project_materials(folder=PROJECT_DATA, parquet=False, inventory=None):
+    st.subheader("Nhu cầu và hàng đã về theo công trình")
+    suffix = ".parquet" if parquet else ".csv"
+    paths = [(folder / name).with_suffix(suffix) for name in PROJECT_FILES]
+    if any(not path.is_file() for path in paths):
+        st.info("Cần bộ CSV do script làm sạch dữ liệu Drive xuất ra để xem phần này.")
+        return
+    try:
+        materials, audit = read_project_materials(folder, parquet, tuple(path.stat().st_mtime_ns for path in paths))
+    except (OSError, ValueError, KeyError) as error:
+        st.error(f"Không đọc được dữ liệu công trình: {error}")
+        return
+    choices = materials[["project_key", "project_name"]].drop_duplicates().set_index("project_key")["project_name"]
+    with_demand = set(materials.loc[materials["tracked_demand"].gt(0), "project_key"])
+    project_keys = sorted(set(choices.index) | set(audit["project_key"]), key=lambda key: (key not in with_demand, key))
+    if not project_keys:
+        st.info("Chưa có dữ liệu hợp lệ theo công trình.")
+        return
+    project = st.selectbox("Công trình", project_keys, format_func=lambda key: choices.get(key, key))
+    visible = materials.loc[materials["project_key"].eq(project)].drop(columns=["project_key", "project_name"])
+    details = audit.loc[audit["project_key"].eq(project)].drop(columns="project_key")
+    counted = details["result"].isin(["Tính theo BOM", "Tạm tính theo chiết tính"])
+    review = ~details["result"].isin(["Tính theo BOM", "Tạm tính theo chiết tính",
+                                     "Đã đóng", "Chỉ có hạng mục nhà máy tự làm"])
+    st.caption("Nhu cầu lấy từ BOM hoặc chiết tính cho từng nhóm PSX còn mở. "
+               "Hàng đã về là lượng ghi nhận lũy kế, có thể gồm đợt chưa ghi ngày. "
+               "Chênh lệch với hàng đã về chưa phản ánh tồn khả dụng hoặc lượng còn phải xuất.")
+    st.write(f"{int(counted.sum()):,} nhóm PSX đã tính nhu cầu · {int(review.sum()):,} nhóm chờ rà soát.")
+    if not visible.empty:
+        show_review = False
+        if inventory is not None:
+            warehouse = st.selectbox("Kho để đối chiếu tồn", sorted(inventory["warehouse_id"].unique()), index=None,
+                                     placeholder="Chọn một kho", key="project_inventory_warehouse")
+            if warehouse is not None:
+                visible = review_project_stock(visible, inventory, warehouse)
+                needs_review = visible["stock_review"].isin(STOCK_REVIEW_REASONS)
+                st.subheader("Rà soát vật tư theo kho")
+                st.write(f"**{int(needs_review.sum()):,} mã–đơn vị cần kiểm tra** ở kho {warehouse}.")
+                st.caption("Ưu tiên nhỏ hơn được xếp trước. Cột kho khác gợi ý nơi có tồn dương cùng mã và đơn vị. "
+                           "Số liệu báo cáo dùng để rà soát. Lượng có thể cấp cần xác nhận với kho.")
+                show_review = st.toggle("Chỉ hiện vật tư cần rà soát", value=True, key="project_inventory_review")
+                if show_review:
+                    visible = visible.loc[needs_review, ["material_id", "unit", "priority", "tracked_demand",
+                                          "stock_quantity", "stock_review", "other_warehouses", "bom_quantity",
+                                          "estimated_quantity", "received_quantity", "warehouse_id", "stock_date"]]
+                    reason = st.selectbox("Lý do rà soát", list(STOCK_REVIEW_REASONS), index=None,
+                                          placeholder="Tất cả lý do", key="project_inventory_reason")
+                    if reason:
+                        visible = visible.loc[visible["stock_review"].eq(reason)]
+        if visible.empty:
+            st.info("Không có vật tư cần rà soát theo bộ lọc đang chọn.")
+    if not visible.empty:
+        st.dataframe(visible, hide_index=True, column_config={
+            "material_id": "Mã vật tư", "unit": "Đơn vị", "bom_quantity": "Nhu cầu BOM",
+            "estimated_quantity": "Nhu cầu tạm từ chiết tính", "tracked_demand": "Nhu cầu đang theo dõi",
+            "received_quantity": "Đã về", "receipt_difference": "Đã về − Nhu cầu",
+            "receipts_without_date": "Đợt nhận thiếu ngày", "priority": "Ưu tiên",
+            "warehouse_id": "Mã kho đối chiếu", "stock_quantity": "Tồn theo báo cáo", "stock_date": "Ngày chốt tồn",
+            "stock_review": "Lý do rà soát", "other_warehouses": "Kho khác có tồn dương",
+        })
+        st.download_button("Tải danh sách rà soát" if show_review else "Tải đối chiếu công trình",
+                           visible.to_csv(index=False).encode("utf-8-sig"),
+                           file_name="vat_tu_can_ra_soat.csv" if show_review else "doi_chieu_vat_tu_cong_trinh.csv",
+                           mime="text/csv")
+    st.subheader("Phạm vi và các nhóm PSX cần rà soát")
+    st.dataframe(details, hide_index=True, column_config={
+        "order_id": "Số ĐH", "psx_group_id": "Nhóm PSX", "progress_status": "Tiến độ",
+        "priority": "Ưu tiên", "demand_source": "Nguồn nhu cầu", "result": "Kết quả đối chiếu",
+    })
+
+
+if (PROJECT_DATA / DRIVE_MANIFEST).is_file() and "--demo" not in sys.argv[1:]:
+    try:
+        render_drive_dashboard(PROJECT_DATA, OUTPUT, render_project_materials)
+    except (OSError, ValueError, KeyError) as error:
+        st.error(f"Không mở được bộ dữ liệu Drive: {error}")
+    st.stop()
+
 st.title("Dự báo nhu cầu vật tư nội thất")
 try:
     meta = json.loads((OUTPUT / "metadata.json").read_text(encoding="utf-8"))
     history = read("weekly_demand.csv", parse_dates=["week"])
     forecast = read("forecast.csv", parse_dates=["week"])
     events = read("demand_events.csv")
-except (FileNotFoundError, ValueError) as error:
-    st.info("Chạy `python run.py` để tạo bộ kết quả rồi tải lại trang.")
-    st.caption(str(error))
+except (FileNotFoundError, ValueError):
+    render_overview()
+    st.info("Cần bộ kết quả huấn luyện để mở các tab dự báo. Dữ liệu công trình có thể xem bên dưới.")
+    render_project_materials()
     st.stop()
 
 source = {
@@ -103,9 +192,13 @@ with st.sidebar:
     }
     key = st.selectbox("Vật tư", list(labels), format_func=labels.__getitem__)
 
-trend, catalog_tab, quality, plan_tab, experiment = st.tabs(
-    ["Lịch sử và dự báo", "Danh mục vật tư", "Đánh giá mô hình", "Kế hoạch sản xuất", "Thực nghiệm xử lý"]
+overview, trend, catalog_tab, quality, plan_tab, project_tab, experiment = st.tabs(
+    ["Dashboard", "Lịch sử và dự báo", "Danh mục vật tư", "Đánh giá mô hình", "Kế hoạch sản xuất",
+     "Vật tư công trình", "Thực nghiệm xử lý"]
 )
+with overview:
+    render_overview()
+
 with trend:
     past = for_material(history, key).set_index("week")["quantity"].rename("Lịch sử")
     names = {"RandomForest": "Random Forest", "XGBoost": "XGBoost", "Mean4": "Trung bình 4 tuần"}
@@ -329,6 +422,9 @@ with plan_tab:
             expected, gap = st.columns(2)
             expected.metric("Nhu cầu ước tính", f"{scenario['estimated_demand']:,.2f} {key[1]}")
             gap.metric("Lượng thiếu cần rà soát", f"{shortfall:,.2f} {key[1]}")
+
+with project_tab:
+    render_project_materials()
 
 with experiment:
     etl_path = OUTPUT / "benchmark_etl.csv"

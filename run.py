@@ -12,6 +12,7 @@ import pandas as pd
 from pyspark.sql import functions as F
 
 from benchmark import benchmark
+from drive_dataset import DEFAULT_ISSUE_TYPES, INVENTORY, ISSUES, MANIFEST, prepare_tables, train_from_issues
 from forecasting import build_forecasts
 from processing import (
     ROOT, add_catalog, clean_events, load_bom, load_issues, order_plan, spark_session,
@@ -123,10 +124,13 @@ def run(args, spark, output):
 def main():
     parser = argparse.ArgumentParser(description="Xử lý Spark, dự báo vật tư và thực nghiệm hiệu năng.")
     bundled_data = ROOT / "dulieu"
-    parser.add_argument("--data-dir", type=Path, default=bundled_data if bundled_data.is_dir() else ROOT.parent / "dulieu")
-    parser.add_argument("--output", type=Path, default=ROOT / "outputs")
+    parser.add_argument("--data-dir", type=Path, help="Thư mục dữ liệu định dạng demo cũ")
+    parser.add_argument("--clean-data", type=Path, help="Thư mục CSV sạch xuất từ dữ liệu Drive")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--catalog", type=Path, help="Chỉ định CSV danh mục vật tư")
     parser.add_argument("--issues", type=Path, help="CSV lịch sử xuất kho")
+    parser.add_argument("--issue-types", nargs="+", type=lambda value: value.upper(),
+                        help="Các mã loại chứng từ dùng để dự báo; mặc định PX với bảng kê nhập vào")
     plan_source = parser.add_mutually_exclusive_group()
     plan_source.add_argument("--orders", type=Path, help="CSV đơn hàng theo dòng sản phẩm")
     plan_source.add_argument("--psx-schedule", type=Path, help="CSV lịch PSX và liên kết BOM đã xác nhận")
@@ -140,16 +144,48 @@ def main():
     args = parser.parse_args()
     if min(args.horizon, args.repeats, *args.sizes) < 1:
         parser.error("horizon, sizes và repeats phải là số nguyên dương.")
+    clean_folder = ROOT.parent / "Du_lieu_sach"
+    legacy_inputs = (args.data_dir, args.catalog, args.orders, args.psx_schedule)
+    if args.clean_data and any(legacy_inputs):
+        parser.error("--clean-data dùng bộ CSV mới. Bỏ --data-dir, --catalog, --orders và --psx-schedule.")
+    if not any(legacy_inputs) and not args.clean_data and (clean_folder / MANIFEST).is_file():
+        args.clean_data = clean_folder
+    bundle_path = args.clean_data / f"{ISSUES}.csv" if args.clean_data else None
+    args.bundle_issues = bool(bundle_path and bundle_path.is_file() and
+                              (args.issues is None or args.issues.resolve() == bundle_path.resolve()))
+    if args.bundle_issues:
+        args.issues = bundle_path
+        args.issue_types = args.issue_types or list(DEFAULT_ISSUE_TYPES)
+    if args.issue_types and (not args.clean_data or not args.issues):
+        parser.error("--issue-types cần dữ liệu xuất kho của chế độ --clean-data.")
+    args.data_dir = args.data_dir or (bundled_data if bundled_data.is_dir() else ROOT.parent / "dulieu")
+    args.output = args.output or (ROOT / "outputs" / "drive" if args.clean_data else ROOT / "outputs")
+    existing_metadata = args.output / "metadata.json"
+    if existing_metadata.is_file():
+        prior = json.loads(existing_metadata.read_text(encoding="utf-8"))
+        if (prior.get("dataset") == "drive_clean") != bool(args.clean_data):
+            parser.error("Thư mục đầu ra đang chứa kết quả của bộ dữ liệu khác. Dùng --output để chọn thư mục riêng.")
     args.output.mkdir(parents=True, exist_ok=True)
     spark = spark_session(args.master)
     try:
         with tempfile.TemporaryDirectory(dir=args.output, prefix=".run-") as staging:
             staged = Path(staging)
-            run(args, spark, staged)
-            for optional in ("benchmark.csv", "benchmark.png", "rejected_events.csv",
-                             "orders.csv", "order_material_plan.csv", "psx_schedule_audit.csv"):
-                if not (staged / optional).exists():
-                    (args.output / optional).unlink(missing_ok=True)
+            if args.clean_data:
+                bundle_id, table_rows, extras = prepare_tables(spark, args.clean_data, staged)
+                metadata = {"dataset": "drive_clean", "bundle_id": bundle_id, "table_rows": table_rows,
+                            "forecast_ready": False, "spark_version": spark.version, "inventory_id": extras[INVENTORY],
+                            "issues_id": extras[ISSUES]}
+                if args.issues:
+                    metadata.update(train_from_issues(spark, args, staged))
+                (staged / "metadata.json").write_text(
+                    json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            else:
+                run(args, spark, staged)
+                for optional in ("benchmark.csv", "benchmark.png", "rejected_events.csv",
+                                 "orders.csv", "order_material_plan.csv", "psx_schedule_audit.csv"):
+                    if not (staged / optional).exists():
+                        (args.output / optional).unlink(missing_ok=True)
             for path in sorted(staged.iterdir(), key=lambda file: file.name == "metadata.json"):
                 path.replace(args.output / path.name)
     finally:

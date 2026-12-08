@@ -6,7 +6,8 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import OneHotEncoder
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
+from scipy.sparse import csr_matrix
 from xgboost import XGBRegressor
 
 KEYS = ["material_id", "unit"]
@@ -22,10 +23,13 @@ FOREST = "RandomForest"
 BOOST = "XGBoost"
 METHODS = (BASELINE, FOREST, BOOST)
 MODEL_PARAMETERS = {
-    FOREST: {"n_estimators": 150, "min_samples_leaf": 3, "random_state": 42, "n_jobs": 2},
+    FOREST: {
+        "n_estimators": 90, "max_depth": 12, "max_samples": 0.6, "min_samples_leaf": 3,
+        "random_state": 42, "n_jobs": 4,
+    },
     BOOST: {
         "objective": "reg:squarederror", "tree_method": "hist", "n_estimators": 200, "max_depth": 5,
-        "learning_rate": 0.05, "subsample": 0.9, "colsample_bytree": 0.85, "random_state": 42, "n_jobs": 2,
+        "learning_rate": 0.05, "subsample": 0.9, "colsample_bytree": 0.85, "random_state": 42, "n_jobs": 4,
     },
 }
 
@@ -47,6 +51,14 @@ def feature_frame(frame, active_ratio):
     return frame
 
 
+def explicit_numeric_values(frame):
+    values = np.asarray(frame, dtype=np.float32)
+    rows, columns = values.shape
+    # XGBoost treats omitted sparse entries as missing. Keep observed numerical zeros stored.
+    return csr_matrix((values.ravel(), np.tile(np.arange(columns), rows), np.arange(rows + 1) * columns),
+                      shape=values.shape)
+
+
 def train(history):
     frame = history.sort_values("week").copy()
     grouped = frame.groupby(KEYS)["quantity"]
@@ -61,13 +73,15 @@ def train(history):
     frame = feature_frame(frame, ratio.loc[frame.index])
     models = {}
     for name, estimator in ((FOREST, RandomForestRegressor), (BOOST, XGBRegressor)):
-        # Explicit zeros keep zero-demand lag values distinct from missing entries in XGBoost.
-        encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=name != BOOST, dtype=np.float32)
+        encoder = OneHotEncoder(handle_unknown="ignore", dtype=np.float32)
+        numeric = [field for field in FEATURES if field not in CATEGORIES]
         model = make_pipeline(
-            ColumnTransformer([("series", encoder, CATEGORIES)], remainder="passthrough"),
+            ColumnTransformer([("series", encoder, CATEGORIES),
+                               ("numeric", FunctionTransformer(explicit_numeric_values), numeric)], sparse_threshold=1),
             estimator(**MODEL_PARAMETERS[name]),
         )
         models[name] = model.fit(frame[FEATURES], frame["quantity"])
+        print(f"Trained {name}: {len(frame):,} weekly rows", flush=True)
     return models
 
 

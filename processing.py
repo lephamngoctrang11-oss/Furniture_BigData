@@ -117,7 +117,8 @@ def load_issues(spark, path):
     return read_csv(spark, path, {
         "issue_id": "issue_id", "issue_date": "event_date", "material_id": "material_id",
         "unit": "unit", "quantity": "quantity",
-    }, optional=("data_source", "order_line_id", "bom_record_number")).dropDuplicates()
+    }, optional=("data_source", "order_line_id", "bom_record_number", "project_id", "warehouse_id", "psx_id",
+                 "document_type")).dropDuplicates()
 
 
 def order_plan(spark, path, bom):

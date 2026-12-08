@@ -19,8 +19,8 @@ Từ thư mục repo, với Python 3.12 và JDK 17 trở lên:
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python run.py --issues dulieu/Lich_Su_Xuat_Kho_Mo_Phong_800.csv
-python -m streamlit run app.py
+python run.py --data-dir dulieu --issues dulieu/Lich_Su_Xuat_Kho_Mo_Phong_800.csv
+python -m streamlit run app.py -- --demo
 ```
 
 Dashboard mở tại `http://localhost:8501` theo cấu hình mặc định. Script dùng `JAVA_HOME` khi có JDK hợp lệ và tìm Java trên PATH trong trường hợp còn lại. PySpark cần kết nối TCP nội bộ giữa tiến trình Python và Java.
@@ -30,8 +30,8 @@ Dashboard mở tại `http://localhost:8501` theo cấu hình mặc định. Scr
 Từ thư mục repo, chạy:
 
 ```powershell
-.\.venv\Scripts\python.exe run.py --issues .\dulieu\Lich_Su_Xuat_Kho_Mo_Phong_800.csv
-.\.venv\Scripts\python.exe -m streamlit run app.py
+.\.venv\Scripts\python.exe run.py --data-dir .\dulieu --issues .\dulieu\Lich_Su_Xuat_Kho_Mo_Phong_800.csv
+.\.venv\Scripts\python.exe -m streamlit run app.py -- --demo
 ```
 
 Để tạo lại lịch sử mô phỏng 800 mã, chạy `.\.venv\Scripts\python.exe generate_demo_issues.py`. Script dùng biến động tuần của lịch sử mô phỏng BOM và giả định lượng theo đơn vị, rồi ghi tệp riêng với nhãn `synthetic_catalog` cho giao dịch bổ sung. Sai số trên lượng xuất mô phỏng chỉ mô tả kết quả chạy demo.
@@ -41,6 +41,52 @@ Tab **Kế hoạch sản xuất** dùng danh mục hạng mục PSX nguồn và 
 Pipeline ưu tiên `Danh_Muc_Vat_Tu_Chuan_800.csv` nếu có, sau đó dùng `Danh_Muc_Vat_Tu.csv`. Dùng `--catalog` để chỉ định tên hoặc đường dẫn khác. Tab **Danh mục vật tư** hiển thị cả các mã chưa có lịch sử và cho biết trạng thái BOM, lịch sử và dự báo.
 
 Trong tab **Lịch sử và dự báo**, chọn **Tự động**, **Random Forest**, **XGBoost** hoặc **Trung bình 4 tuần**. Chế độ tự động chọn theo MAE trên giai đoạn chọn mô hình của từng đơn vị đo. Khi chọn thủ công, biểu đồ, bảng và CSV tải về dùng cùng phương pháp.
+
+### Chạy với bộ dữ liệu nghiệp vụ từ Drive
+
+Dùng `Lam_sach_du_lieu_Drive.py` để tạo thư mục `Du_lieu_sach` cạnh repo. Đầu vào là thư mục Drive đã đồng bộ hoặc tệp ZIP chứa năm tệp `bom_chiet_tinh_2.xlsm`, `bom_chiet_tinh.xlsm`, `kht_tracking.xlsx`, `kht.xlsx` và `theo_doi_vat_tu.xlsx`. Thành viên có quyền truy cập dữ liệu có thể chạy từ PowerShell trong repo:
+
+```powershell
+.\.venv\Scripts\python.exe Lam_sach_du_lieu_Drive.py --input "D:\Drive\du-lieu-nghiep-vu" --output ..\Du_lieu_sach
+.\.venv\Scripts\python.exe run.py --clean-data ..\Du_lieu_sach
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Nếu đã có bộ CSV sạch, bắt đầu từ lệnh `run.py`. Khi làm sạch lại dữ liệu, chọn thư mục đầu ra mới rồi truyền đường dẫn đó vào pipeline và dashboard.
+
+Spark kiểm tra số dòng theo manifest và xuất 11 bảng Parquet có kiểu dữ liệu vào `outputs/drive`, cùng bảng tồn kho nếu đã nhập báo cáo. Khi bộ CSV được cập nhật, dashboard đọc bản CSV mới và dùng Parquet sau khi chạy lại pipeline. Có thể chọn thư mục CSV khác bằng `python -m streamlit run app.py -- outputs duong-dan-CSV-sach`. Thêm `--demo` sau dấu phân cách của Streamlit để xem bộ kết quả demo cũ đã tạo trước đó.
+
+Dashboard mở trang tổng quan và dùng menu dọc bên trái cho danh mục, PSX, tiến độ, chiết tính, BOM, YCVT/PO, từng lần nhận hàng và kiểm tra dữ liệu. Nhu cầu của cùng một nhóm PSX dùng BOM nếu có bản phù hợp, hoặc chiết tính nếu chưa có BOM. Nhóm đã đóng được loại khỏi kế hoạch. Nhóm có liên kết mơ hồ, nhiều phiên bản hoặc dòng vật tư cần xác nhận xuất hiện trong bảng rà soát. Chênh lệch với lượng hàng đã về dựa trên các nhóm đã đối chiếu. Để tính lượng thiếu thực tế, cần phiếu xuất kho và tồn khả dụng tại ngày chốt.
+
+Trong **Vật tư công trình → Kế hoạch và mua hàng**, chọn công trình, tiến độ PSX, số ĐH và kho. Với nhóm ghi **Chưa có BOM**, hệ thống dùng chiết tính khớp khóa và hợp lệ. Biểu đồ đếm nhóm PSX theo tiến độ và so sánh các lượng của một mã–đơn vị–đơn hàng. Chứng từ mua được ghép theo công trình, số ĐH, mã và đơn vị. SL cần mua chỉ được tính là đã đặt nếu có số PO. Dòng hủy, lệch đơn vị hoặc trùng nội dung vẫn xem được trong chi tiết.
+
+Khi lọc tiến độ, nhu cầu hiển thị theo nhóm PSX đang xem. Lượng mua, nhận hàng và các chênh lệch vẫn thuộc phạm vi phần nhu cầu đang mở tính được của cùng ĐH. **Còn cần về** là nhu cầu đang mở trừ lượng đã về và SDTK có số lượng. **Chưa được PO bù** trừ thêm lượng chưa về theo PO. Cả hai là số tham khảo theo hồ sơ. SDTK dạng chữ được giữ ở chi tiết và chỉ quy đổi khi ghép được số lượng rõ ràng với đúng đơn vị vật tư. Tồn kho báo cáo được hiển thị để đối chiếu. Xem phiếu xuất kho để xác định đã dùng thực tế.
+
+#### Nhập phiếu xuất kho từ ERP và cập nhật dự báo
+
+```powershell
+.\.venv\Scripts\python.exe import_issues.py --input "D:\Drive\bảng kê phiếu xuất.xlsx" --clean-data ..\Du_lieu_sach
+.\.venv\Scripts\python.exe run.py --clean-data ..\Du_lieu_sach --issue-types PX
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Trình nhập nhận bảng kê có hai dòng tiêu đề Chứng từ / Vật tư / Kho / Công trình. Script bỏ dòng phân cách ngày, giữ loại chứng từ, số phiếu, nguồn và dòng Excel. Dòng giống nhau được gắn cờ để rà soát. Dữ liệu đang nhập có 26.069 dòng gồm `PX`, `DC`, `X1`, `X2`, `HD`, `XT`. Mục **Xuất kho** lọc các loại đó theo thời gian, mã vật tư, đơn vị, kho và công trình. Tổng lượng và biểu đồ lượng xuất chỉ hiện khi chọn một mã–đơn vị.
+
+Spark lưu `xuat_kho.parquet`, tổng hợp lịch sử theo mã–đơn vị–tuần và huấn luyện các phương pháp trên dòng có lượng dương của loại `PX` mặc định. Chỉ mở rộng `--issue-types` sau khi xác định các loại chứng từ cần tính vào nhu cầu. Trong dự báo, kiểm tra ngày chốt lịch sử, xem sai số trên giai đoạn giữ lại và so sánh Trung bình 4 tuần, Random Forest, XGBoost. Số dự báo gộp toàn phạm vi lịch sử, theo mã–đơn vị. Thử kịch bản chờ hàng bằng tồn khả dụng và lượng hàng sẽ về do người dùng xác nhận. Tệp mới cập nhật cần chạy lại ETL để đồng bộ dự báo.
+
+Luồng demo ngắn là **Dashboard → Tra phiếu xuất → chọn mã → Xem dự báo của mã đang chọn**. Random Forest và XGBoost dùng chung đặc trưng với ma trận thưa để giữ được nhiều mã vật tư. Giá trị số bằng 0 được lưu tường minh để XGBoost phân biệt với dữ liệu thiếu. Kết quả thực nghiệm Spark và Pandas xem ở **Thực nghiệm Spark** cùng ứng dụng.
+
+Trong **Vật tư công trình**, mở **Phiếu xuất thực tế cho công trình** để đối chiếu lượng xuất tại kho cho công trình ghép được một cách duy nhất. Bảng kê hiện có mã công trình nhưng thiếu số ĐH và PSX nên báo cáo lượng xuất ở cấp công trình. Nếu đã có CSV chuẩn khác, vẫn có thể truyền `--issues duong-dan-xuat-kho.csv` cùng `--clean-data`. Cột bắt buộc theo `issue_template.csv`. Có thể thêm `project_id`, `warehouse_id` và `psx_id` để truy vết nguồn. Nếu có lịch sử mới hơn, nhập bản cập nhật để kỳ dự báo còn phù hợp với ngày lập kế hoạch.
+
+#### Cập nhật báo cáo tồn kho
+
+Nhập file Excel `.xls` có các cột `Mã số`, `Tên mặt hàng`, `Đvt`, `Tồn kho`, `WarehouseCode` và dòng phụ `Số lượng`. Có thể trỏ `--input` đến file trong thư mục Google Drive đã đồng bộ trên máy rồi chạy lại khi báo cáo thay đổi.
+
+```powershell
+.\.venv\Scripts\python.exe import_inventory.py --input "D:\Drive\báo cáo tồn kho.xls" --clean-data ..\Du_lieu_sach
+```
+
+Thêm `--stock-date YYYY-MM-DD` khi biết ngày chốt. Script bỏ dòng tổng nhóm, giữ số tồn âm và bằng 0, đồng thời kiểm tra khóa mã vật tư × đơn vị × kho trước khi thay thế `ton_kho.csv`. Mục **Tồn kho** có bộ lọc và CSV tải về. Trong **Vật tư công trình**, chọn một kho để xem các mã đang có nhu cầu cần rà soát theo ưu tiên sản xuất. Danh sách chỉ rõ tồn âm, tồn bằng 0, lệch đơn vị và mã vắng trong báo cáo của kho được chọn. Nếu kho khác có tồn dương cùng mã và đơn vị, bảng hiển thị mã kho để liên hệ kiểm tra. Cần thêm lượng đã xuất và tồn khả dụng phân bổ theo công trình để tính lượng thiếu thực tế. Chạy lại `run.py` nếu cần cập nhật Parquet, kèm `--issues` nếu cần huấn luyện lại.
 
 Pipeline ưu tiên thư mục `dulieu/` trong repo và tìm thư mục cùng tên ở cấp cha khi repo chưa có dữ liệu. Dùng `--data-dir E:\duong-dan\dulieu` để chỉ định bộ dữ liệu khác. Khi chạy với `--issues`, truyền đường dẫn tương ứng tới lịch sử xuất kho. Dùng `--horizon` để đổi số tuần dự báo và `--skip-benchmark` để chỉ cập nhật kết quả pipeline. Nếu dùng `--output`, truyền cùng thư mục cho dashboard qua `streamlit run app.py -- duong-dan-ket-qua`.
 
